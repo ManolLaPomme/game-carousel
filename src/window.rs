@@ -32,7 +32,7 @@ pub struct State {
 }
 
 impl State {
-    /// Shows the applications the user wants to see.
+    /// Shows the applications the user wants to see, the way they want.
     pub fn refresh(&self) {
         let shown = apps::shown(&self.apps, &self.config);
         let any = self.apps.iter().any(|app| app.is_launcher() || app.is_game());
@@ -43,6 +43,11 @@ impl State {
             (true, false) => T.none_found,
         });
         self.carousel.show(shown);
+        if self.config.blur() {
+            self.window.add_css_class("blurred");
+        } else {
+            self.window.remove_css_class("blurred");
+        }
     }
 
     pub fn report(&self, title: &str, result: Result<(), glib::Error>) -> bool {

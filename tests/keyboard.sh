@@ -130,12 +130,13 @@ start; key p; key Down Down Down Down Down Down Return; shot 4-add
 text 'zz ed'; sleep 1; shot 5-search; key Return; shot 6-added; key Escape; key Left Return
 check 'any application can be added' zzeditor "$(last)"
 # Prism, Lutris, Heroic, Some Game, Cover Game, Zz Editor / Steam
-start; key p; key Down Down Down Down Down Down space; key Down Down Return; key Down Return; shot 7-when-launched; key Escape; key Right Return
+start; key p; key Down Down Down Down Down Down space; key Down Down Return; key Down Return; shot 7-when-launched
+key Down space; check 'the background can be blurred' blur=true "$(grep ^blur= "$CONFIG")"; shot 8-blurred; key Escape; key Right Return
 check 'Steam starts in Big Picture' steam:BigPicture "$(last)"
 
 rm -rf "$XDG_CONFIG_HOME"; mkdir -p "$(dirname "$CONFIG")"
 for id in steam com.heroicgameslauncher.hgl org.prismlauncher.PrismLauncher net.lutris.Lutris; do printf '[%s.desktop]\nvisible=false\n' $id; done > "$CONFIG"
-start; shot 8-empty; key Return; check 'nothing to show: Enter does nothing' open "$(is_open)"; key Escape
+start; shot 9-empty; key Return; check 'nothing to show: Enter does nothing' open "$(is_open)"; key Escape
 printf '[steam.desktop]\naction=Gone\n' > "$CONFIG"; start; key Return; check 'an action that no longer exists opens normally' steam "$(last)"
 # No simulated mouse stays long enough under Wayland to try this one there.
 if [ "$DESKTOP" = x11 ]; then

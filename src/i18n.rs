@@ -22,6 +22,9 @@ pub struct Texts {
     pub search: &'static str,
     pub when_launched: &'static str,
     pub open_normally: &'static str,
+    pub appearance: &'static str,
+    pub blur: &'static str,
+    pub blur_help: &'static str,
     pub launch_failed: &'static str,
     pub save_failed: &'static str,
 }
@@ -44,6 +47,9 @@ const ENGLISH: Texts = Texts {
     search: "Search installed applications",
     when_launched: "When launched",
     open_normally: "Open normally",
+    appearance: "Appearance",
+    blur: "Blur the background",
+    blur_help: "If the desktop can do it",
     launch_failed: "Could not launch",
     save_failed: "Could not save your choice",
 };
@@ -66,6 +72,9 @@ const FRENCH: Texts = Texts {
     search: "Rechercher parmi les applications installées",
     when_launched: "Au lancement",
     open_normally: "Ouverture normale",
+    appearance: "Apparence",
+    blur: "Flouter l’arrière-plan",
+    blur_help: "Si le bureau en est capable",
     launch_failed: "Lancement impossible",
     save_failed: "Impossible d’enregistrer ce choix",
 };

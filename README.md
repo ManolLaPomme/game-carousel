@@ -22,7 +22,8 @@ In the preferences you can
 - show or hide launchers and games;
 - sort them: drag a row, or press <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>;
 - add any other installed application;
-- choose what an application opens, among what it offers itself — for Steam: library, Big Picture…
+- choose what an application opens, among what it offers itself — for Steam: library, Big Picture…;
+- blur the background, where the desktop can do it: GNOME 51, Hyprland, Niri, KDE Plasma, COSMIC, with a recent GTK.
 
 ![The preferences](docs/preferences.webp)
 
@@ -68,6 +69,8 @@ the development files of the three libraries:
 
 - Arch: `gtk4 libadwaita gtk4-layer-shell`
 - Debian 13: `pkg-config libgtk-4-dev libadwaita-1-dev libgtk4-layer-shell-dev`
+
+Then, with `git`, download the code into a new `game-carousel` folder, build it and install it:
 
 ```sh
 git clone https://github.com/ManolLaPomme/game-carousel

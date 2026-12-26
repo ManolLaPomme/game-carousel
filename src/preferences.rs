@@ -43,7 +43,9 @@ pub fn open(state: &Rc<State>) {
     let adding = adw::PreferencesGroup::new();
     adding.add(&add);
     let content = adw::PreferencesPage::new();
-    for group in [&page.shown, &page.hidden, &adding, &page.launch] {
+    let appearance = adw::PreferencesGroup::builder().title(T.appearance).build();
+    appearance.add(&blur(state));
+    for group in [&page.shown, &page.hidden, &adding, &page.launch, &appearance] {
         content.add(group);
     }
     dialog.add(&content);
@@ -56,9 +58,23 @@ pub fn open(state: &Rc<State>) {
     }
 }
 
+fn blur(state: &Rc<State>) -> adw::SwitchRow {
+    let row =
+        adw::SwitchRow::builder().title(T.blur).subtitle(T.blur_help).active(state.config.blur()).build();
+    row.connect_active_notify(glib::clone!(
+        #[strong]
+        state,
+        move |row| {
+            state.report(T.save_failed, state.config.set_blur(row.is_active()));
+            state.refresh();
+        }
+    ));
+    row
+}
+
 /// Height showing this many rows without scrolling.
 fn height(rows: usize) -> i32 {
-    const TITLES_AND_BUTTON: usize = 440;
+    const TITLES_AND_BUTTON: usize = 560;
     const ROW: usize = 56;
     (TITLES_AND_BUTTON + ROW * rows) as i32
 }

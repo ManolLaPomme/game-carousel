@@ -1,4 +1,6 @@
 window.carousel { background: none; box-shadow: none; }
+/* Done by the desktop, if it can and GTK is recent enough to ask. */
+window.carousel.blurred { backdrop-filter: blur(24px); }
 /* The padding is known to carousel.rs. Sizes in points follow the text size of the system. */
 .tile { padding: 20px; border-radius: 28px; background: none; box-shadow: none; }
 .tile label {

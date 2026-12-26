@@ -10,6 +10,7 @@ const ACTION: &str = "action";
 const CAROUSEL: &str = "carousel";
 const ORDER: &str = "order";
 const LAST: &str = "last";
+const BLUR: &str = "blur";
 
 pub struct Config {
     path: PathBuf,
@@ -78,6 +79,16 @@ impl Config {
 
     pub fn set_last(&self, id: &str) -> Result<(), glib::Error> {
         self.file.set_string(CAROUSEL, LAST, id);
+        self.save()
+    }
+
+    /// Whether to blur what is behind the carousel.
+    pub fn blur(&self) -> bool {
+        self.file.boolean(CAROUSEL, BLUR).unwrap_or(false)
+    }
+
+    pub fn set_blur(&self, blur: bool) -> Result<(), glib::Error> {
+        self.file.set_boolean(CAROUSEL, BLUR, blur);
         self.save()
     }
 
