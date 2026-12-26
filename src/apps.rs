@@ -82,6 +82,9 @@ impl App {
             (None, None) => gtk::Image::from_icon_name("applications-games"),
         };
         image.set_pixel_size(size);
+        // No larger than the picture, for its corners to be rounded.
+        image.set_halign(gtk::Align::Center);
+        image.set_valign(gtk::Align::Center);
         image
     }
 
