@@ -1,0 +1,28 @@
+name: Check
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: rust:1-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the libraries and what the keyboard test needs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev libgtk4-layer-shell-dev adwaita-icon-theme fonts-dejavu-core \
+            dbus sway wtype grim
+          rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Drive the program with the keyboard, in Sway
+        run: DESKTOP=sway tests/keyboard.sh

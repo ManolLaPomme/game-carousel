@@ -3,6 +3,8 @@
 Press a shortcut, pick Steam, Heroic, Prism, any other launcher or a game from a see-through carousel, press Enter.
 No mouse needed.
 
+![The carousel, on top of the desktop](docs/carousel.webp)
+
 | Key | |
 |---|---|
 | <kbd>←</kbd> <kbd>→</kbd> | choose |
@@ -21,6 +23,8 @@ In the preferences you can
 - sort them: drag a row, or press <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>;
 - add any other installed application;
 - choose what an application opens, among what it offers itself — for Steam: library, Big Picture…
+
+![The preferences](docs/preferences.webp)
 
 Launchers known today: Steam, Heroic, Prism Launcher, Hyprism, Lutris, Faugus, Bottles, itch and RetroArch.
 
