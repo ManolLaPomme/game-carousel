@@ -1,0 +1,14 @@
+window.carousel { background: none; box-shadow: none; }
+.tile { padding: 20px; border-radius: 28px; background: none; box-shadow: none; }
+.tile label { color: white; font-size: 22px; font-weight: 700; }
+.tile label, .hints label { text-shadow: 0 0 3px black, 0 0 6px black, 0 1px 12px black; }
+.tile image { -gtk-icon-shadow: 0 4px 14px alpha(black, 0.6); }
+.hints label { color: white; font-size: 15px; }
+.hints .key {
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: alpha(black, 0.65);
+  text-shadow: none;
+}
+.hints .notice { font-size: 20px; padding: 16px 28px; border-radius: 16px; background: alpha(black, 0.65); text-shadow: none; }
