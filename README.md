@@ -24,11 +24,21 @@ Launchers known today: Steam, Heroic, Prism Launcher, Hyprism, Lutris, Faugus, B
 A game appears as soon as it has a shortcut in your applications menu; Game Carousel does not read
 the libraries of the launchers.
 
-Choices are kept in `~/.config/game-carousel/config.ini`. The interface is in English and French.
+Choices are kept in `~/.config/game-carousel/config.ini`. The interface is in English and French, and follows
+the light or dark style of the system.
 
 ## Install
 
-Game Carousel is developed on GNOME (Wayland), with GTK 4.12 and libadwaita 1.6 or later.
+It runs on any Linux distribution with GTK 4.12, libadwaita 1.6 and gtk4-layer-shell, or later.
+
+| Desktop | Carousel shown as | |
+|---|---|---|
+| GNOME | a see-through maximized window | tested |
+| Hyprland, Sway | a layer over the whole screen | tested |
+| KDE Plasma, COSMIC, Niri, labwc, and others with the *layer shell* protocol | a layer over the whole screen | should work |
+| X11 | a maximized window, see-through with a compositor such as picom | not supported, may work |
+
+Nothing to choose: Game Carousel asks the desktop what it can do. Reports about the untested ones are welcome.
 
 **Nix**
 
@@ -36,7 +46,8 @@ Game Carousel is developed on GNOME (Wayland), with GTK 4.12 and libadwaita 1.6 
 nix profile install .
 ```
 
-**From source**: install Rust, and the development files of GTK 4 and libadwaita, then
+**From source**: install Rust, and the development files of GTK 4, libadwaita
+and gtk4-layer-shell, then
 
 ```sh
 cargo build --release
@@ -45,8 +56,11 @@ install -Dm644 -t ~/.local/share/applications data/*.desktop
 install -Dm644 -t ~/.local/share/icons/hicolor/scalable/apps data/*.svg
 ```
 
-**Then give it a shortcut**: an application cannot choose its own. In GNOME, open Settings, the keyboard
-shortcuts, and add a custom one that runs `game-carousel`, for instance on <kbd>Super</kbd>+<kbd>G</kbd>.
+**Then give it a shortcut**: an application cannot choose its own. For instance, on <kbd>Super</kbd>+<kbd>G</kbd>:
+
+- GNOME: in Settings, the keyboard shortcuts, add a custom one that runs `game-carousel`;
+- Hyprland (`hyprland.lua`): `hl.bind("SUPER + G", hl.dsp.exec_cmd("game-carousel"))`;
+- Sway: `bindsym Mod4+g exec game-carousel`.
 
 ## Develop
 
@@ -56,6 +70,7 @@ shortcuts, and add a custom one that runs `game-carousel`, for instance on <kbd>
 cargo test              # geometry, settings, languages, known launchers
 cargo clippy --all-targets
 tests/keyboard.sh       # the real program, driven by the keyboard on a virtual screen, with fake launchers
+DESKTOP=sway tests/keyboard.sh       # the same in Sway; also: hyprland
 ```
 
 - **Add a launcher**: one line in `src/launchers.rs`, with the names of its desktop files.

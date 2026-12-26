@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::apps::{self, App};
 use crate::carousel::Carousel;
@@ -58,8 +59,6 @@ pub fn open(application: &adw::Application) {
                 .application(application)
                 .title(T.title)
                 .css_classes(["carousel"])
-                // Not full screen: the compositor would then paint black behind the window.
-                .maximized(true)
                 .build(),
             config: Config::load(),
             apps: apps::installed(),
@@ -86,11 +85,34 @@ pub fn open(application: &adw::Application) {
     content.append(&hints());
     state.window.set_content(Some(&content));
 
+    cover_the_screen(&state.window);
     listen_to_keys(&state);
     listen_to_mouse(&state, &content);
-    close_when_left(&state.window);
     state.refresh();
     state.window.present();
+}
+
+/// Draws over the whole screen, above bars and other windows, where the compositor allows it (layer
+/// shell: Hyprland, Sway, KDE Plasma…); elsewhere (GNOME, X11) as a maximized window.
+fn cover_the_screen(window: &adw::ApplicationWindow) {
+    // The library complains when asked under X11.
+    let wayland = WidgetExt::display(window).backend().is_wayland();
+    if !wayland || !gtk4_layer_shell::is_supported() {
+        // Not full screen: GNOME would then paint black behind the window.
+        window.maximize();
+        close_when_left(window);
+        return;
+    }
+    window.init_layer_shell();
+    window.set_namespace(Some("game-carousel"));
+    window.set_layer(Layer::Overlay);
+    for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+        window.set_anchor(edge, true);
+    }
+    // Over the bars too, instead of next to them.
+    window.set_exclusive_zone(-1);
+    // The keyboard stays here until the layer closes: no focus to watch.
+    window.set_keyboard_mode(KeyboardMode::Exclusive);
 }
 
 fn hints() -> gtk::Box {

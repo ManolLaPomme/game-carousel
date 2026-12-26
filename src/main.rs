@@ -12,7 +12,7 @@ mod window;
 use adw::prelude::*;
 use gtk::{gdk, glib};
 
-pub const APP_ID: &str = "io.github.game_carousel.GameCarousel";
+pub const APP_ID: &str = "io.github.manollapomme.GameCarousel";
 
 fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();

@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
 # Drives the real program with the keyboard on a virtual screen, with fake launchers.
-# Usage: tests/keyboard.sh [path to game-carousel] [folder for screenshots]
-# Needs: xvfb-run, dbus-run-session, openbox, xdotool, and ImageMagick's import for screenshots.
+# Usage: [DESKTOP=x11|sway|hyprland] tests/keyboard.sh [path to game-carousel] [folder for screenshots]
+# Needs dbus-run-session, and
+# - x11 (default, a maximized window): xvfb-run, openbox, xdotool, and ImageMagick's import for screenshots;
+# - sway, hyprland (a layer over the screen): the compositor (and labwc and wlr-randr around Hyprland), wtype, and grim for screenshots.
 set -u
 # NixOS always looks for applications there, whatever XDG_DATA_DIRS says: hide it (needs bwrap).
 REAL_APPS=$(readlink -f /run/current-system/sw/share/applications)
 if [ -n "$(ls "$REAL_APPS" 2>/dev/null)" ]; then
   exec bwrap --dev-bind / / --tmpfs "$REAL_APPS" -- "$BASH" "$0" "$@"
 fi
-if [ -z "${IN_XVFB-}" ]; then
-  exec env IN_XVFB=1 dbus-run-session xvfb-run -a -s "-screen 0 2560x1440x24" "$BASH" "$0" "$@"
+DESKTOP=${DESKTOP-x11}
+if [ -z "${INSIDE-}" ]; then
+  screen=(); [ "$DESKTOP" = x11 ] && screen=(xvfb-run -a -s '-screen 0 2560x1440x24')
+  exec env INSIDE=1 dbus-run-session "${screen[@]}" "$BASH" "$0" "$@"
 fi
 PROGRAM=$(realpath "${1:-target/release/game-carousel}")
 SHOTS=${2-}
-WORK=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+# A short path: sockets go there.
+WORK=$(mktemp -d /tmp/XXXXXX); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 # Only the fake applications: never start the real ones.
 export HOME=$WORK XDG_DATA_DIRS=$WORK/none XDG_CONFIG_HOME=$WORK/config XDG_DATA_HOME=$WORK/data LANGUAGE=en LC_ALL=C.UTF-8
-export GDK_BACKEND=x11 GSK_RENDERER=cairo; unset WAYLAND_DISPLAY
+export GSK_RENDERER=cairo; unset WAYLAND_DISPLAY
 CONFIG=$XDG_CONFIG_HOME/game-carousel/config.ini
 APPS=$XDG_DATA_HOME/applications; mkdir -p "$APPS"
 [ -n "${ICONS-}" ] && ln -s "$ICONS" "$XDG_DATA_HOME/icons"
@@ -37,19 +42,59 @@ FAILED=0
 check() { # what, expected, actual
   if [ "$2" = "$3" ]; then echo "ok      $1"; else echo "FAILED  $1: expected '$2', got '$3'"; FAILED=1; fi
 }
-is_open() { xdotool search --onlyvisible --name '^Game Carousel$' >/dev/null 2>&1 && echo open || echo closed; }
 start() {
-  "$PROGRAM" 2>>"$WORK/log" &
+  cat "$WORK/now" >> "$WORK/log" 2>/dev/null
+  WAYLAND_DEBUG=client "$PROGRAM" 2>"$WORK/now" & PID=$!
   for _ in $(seq 100); do [ "$(is_open)" = open ] && break; sleep 0.1; done
   sleep 0.7
 }
-key() { xdotool key --delay 60 "$@"; sleep 1.2; }
 last() { tail -n 1 "$WORK/launched" 2>/dev/null; }
-shot() { [ -n "$SHOTS" ] && import -window root "$SHOTS/$1.png"; return 0; }
+shot() { [ -n "$SHOTS" ] && capture "$SHOTS/$1.png"; return 0; }
 [ -n "$SHOTS" ] && { mkdir -p "$SHOTS"; SHOTS=$(realpath "$SHOTS"); }
 
-openbox 2>/dev/null & sleep 1
-[ -n "${BACKGROUND-}" ] && { picom --backend xrender >/dev/null 2>&1 & sleep 0.5; feh --bg-fill "$BACKGROUND"; }
+# What depends on the desktop: is_open, key, text, capture.
+wayland() { # command starting the compositor
+  export XDG_RUNTIME_DIR=$WORK/run GDK_BACKEND=wayland; unset DISPLAY; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+  local known; known=$(ls "$XDG_RUNTIME_DIR")
+  "$@" >"$WORK/compositor" 2>&1 &
+  for _ in $(seq 100); do
+    new=$(ls "$XDG_RUNTIME_DIR" | grep -x 'wayland-.' | grep -vxF "$known") && break; sleep 0.1
+  done
+  [ -n "$new" ] || { cat "$WORK/compositor"; exit 1; }
+  export WAYLAND_DISPLAY=$new; sleep 2
+  [ -n "${BACKGROUND-}" ] && { swaybg -m fill -i "$BACKGROUND" >/dev/null 2>&1 & sleep 1; }
+  # Open means: running, with a layer as large as the screen, bars included.
+  is_open() {
+    local screen; screen=$(sed -n 's/.*wl_output.*\.mode([0-9]*, \([0-9]*, [0-9]*\),.*/\1/p' "$WORK/now" | tail -n 1)
+    kill -0 "$PID" 2>/dev/null && grep -q "layer_surface_v1.*\.configure([0-9]*, ${screen:-unknown})" "$WORK/now" && echo open || echo closed
+  }
+  # The pause leaves the program the time to notice this new keyboard.
+  key() { local keys=(-s 300); for k in "$@"; do keys+=(-k "$k" -s 60); done; wtype "${keys[@]}"; sleep 1.2; }
+  text() { wtype -s 300 -d 60 "$1"; }
+  capture() { grim "$1"; }
+}
+case $DESKTOP in
+  x11)
+    export GDK_BACKEND=x11
+    openbox 2>/dev/null & sleep 1
+    [ -n "${BACKGROUND-}" ] && { picom --backend xrender >/dev/null 2>&1 & sleep 0.5; feh --bg-fill "$BACKGROUND"; }
+    is_open() { xdotool search --onlyvisible --name '^Game Carousel$' >/dev/null 2>&1 && echo open || echo closed; }
+    key() { xdotool key --delay 60 "$@"; sleep 1.2; }
+    text() { xdotool type --delay 60 "$1"; }
+    capture() { import -window root "$1"; } ;;
+  sway|hyprland)
+    printf 'output * resolution 2560x1440\nbar {\n position top\n}\n' > "$WORK/sway"
+    echo 'hl.monitor({ output = "", mode = "2560x1440", position = "0x0", scale = 1 })' > "$WORK/hyprland.lua"
+    # Never the real screen: no seat, and Hyprland, which cannot do without a screen, inside labwc.
+    export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=none
+    if [ "$DESKTOP" = sway ]; then
+      WLR_RENDERER=pixman wayland sway -c "$WORK/sway"
+    else
+      wayland labwc
+      wlr-randr --output HEADLESS-1 --custom-mode 2560x1440
+      wayland Hyprland -c "$WORK/hyprland.lua"
+    fi ;;
+esac
 
 start; check 'opens' open "$(is_open)"; shot 1-carousel
 key Escape; check 'Escape closes' closed "$(is_open)"
@@ -66,7 +111,7 @@ check 'a game can be shown' somegame "$(last)"
 
 # Rows of the preferences, one Down apart: 4 launchers, 1 game, "add"…
 start; key p; key Down Down Down Down Down; key Return; shot 3-add
-xdotool type --delay 60 'zz ed'; sleep 1; shot 4-search; key Return; shot 5-added; key Escape; key Escape; start; key Left Return
+text 'zz ed'; sleep 1; shot 4-search; key Return; shot 5-added; key Escape; key Escape; start; key Left Return
 check 'any application can be added' zzeditor "$(last)"
 # … and now 1 added application before "add", then how to launch Steam.
 start; key p; key Down Down Down Down Down Down Down; key Return; key Down Return; shot 6-when-launched; key Escape; key Return
@@ -76,6 +121,9 @@ rm -rf "$XDG_CONFIG_HOME"; mkdir -p "$(dirname "$CONFIG")"
 for id in steam com.heroicgameslauncher.hgl org.prismlauncher.PrismLauncher net.lutris.Lutris; do printf '[%s.desktop]\nvisible=false\n' $id; done > "$CONFIG"
 start; shot 7-empty; key Return; check 'nothing to show: Enter does nothing' open "$(is_open)"; key Escape
 printf '[steam.desktop]\naction=Gone\n' > "$CONFIG"; start; key Return; check 'an action that no longer exists opens normally' steam "$(last)"
-start; xdotool mousemove 60 300 click 1; sleep 1; check 'a click aside closes' closed "$(is_open)"
-grep -v -E 'portal|MESA|DRI3|frame_timings|^$' "$WORK/log" | sort | uniq -c
+# No simulated mouse stays long enough under Wayland to try this one there.
+if [ "$DESKTOP" = x11 ]; then
+  start; xdotool mousemove 60 300 click 1; sleep 1; check 'a click aside closes' closed "$(is_open)"
+fi
+cat "$WORK/now" >> "$WORK/log"; grep -v -E '^\[ *[0-9]+[.:]|portal|MESA|DRI3|frame_timings|^$' "$WORK/log" | sort | uniq -c
 exit $FAILED

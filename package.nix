@@ -5,6 +5,7 @@
   wrapGAppsHook4,
   makeShellWrapper,
   gtk4,
+  gtk4-layer-shell,
   libadwaita,
 }:
 
@@ -21,7 +22,7 @@ rustPlatform.buildRustPackage {
     pkg-config
     (wrapGAppsHook4.override { makeWrapper = makeShellWrapper; })
   ];
-  buildInputs = [ gtk4 libadwaita ];
+  buildInputs = [ gtk4 gtk4-layer-shell libadwaita ];
 
   postInstall = ''
     install -Dm644 -t $out/share/applications data/*.desktop
