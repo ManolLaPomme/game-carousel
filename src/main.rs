@@ -7,6 +7,7 @@ mod i18n;
 mod launchers;
 mod layout;
 mod preferences;
+mod steam;
 mod window;
 
 use adw::prelude::*;

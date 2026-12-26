@@ -14,6 +14,9 @@ use crate::config::Config;
 use crate::i18n::T;
 use crate::preferences;
 
+/// Name of the page with the carousel; the others are named after their message.
+const CAROUSEL: &str = "carousel";
+
 /// How long the window may lose the focus before closing: it can be away for a moment.
 const FOCUS_GRACE: Duration = Duration::from_millis(200);
 
@@ -24,13 +27,21 @@ pub struct State {
     pub apps: Vec<App>,
     carousel: Carousel,
     pages: gtk::Stack,
+    /// Keys of no use when there is nothing to choose.
+    choice_hints: gtk::Box,
 }
 
 impl State {
     /// Shows the applications the user wants to see.
     pub fn refresh(&self) {
-        let shown: Vec<_> = self.apps.iter().filter(|app| app.is_shown(&self.config)).cloned().collect();
-        self.pages.set_visible_child_name(if shown.is_empty() { "empty" } else { "carousel" });
+        let shown = apps::shown(&self.apps, &self.config);
+        let any = self.apps.iter().any(|app| app.is_launcher() || app.is_game());
+        self.choice_hints.set_visible(!shown.is_empty());
+        self.pages.set_visible_child_name(match (shown.is_empty(), any) {
+            (false, _) => CAROUSEL,
+            (true, true) => T.all_hidden,
+            (true, false) => T.none_found,
+        });
         self.carousel.show(shown);
     }
 
@@ -46,6 +57,10 @@ impl State {
         let action = self.config.action(&app.id);
         let display = WidgetExt::display(&self.window);
         if self.report(T.launch_failed, app.launch(action.as_deref(), &display)) {
+            // Only a convenience: not worth an alert.
+            if let Err(error) = self.config.set_last(&app.id) {
+                glib::g_warning!("game-carousel", "{error}");
+            }
             self.window.close();
         }
     }
@@ -68,27 +83,41 @@ pub fn open(application: &adw::Application) {
                 }
             }),
             pages: gtk::Stack::builder().vexpand(true).build(),
+            choice_hints: hints(&[("←  →", T.choose), (T.enter, T.launch)]),
         }
     });
 
-    let empty = gtk::Box::builder()
-        .css_classes(["hints"])
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
-        .build();
-    empty.append(&gtk::Label::builder().label(T.nothing_shown).css_classes(["notice"]).build());
-    state.pages.add_named(&state.carousel, Some("carousel"));
-    state.pages.add_named(&empty, Some("empty"));
+    state.pages.add_named(&state.carousel, Some(CAROUSEL));
+    for message in [T.all_hidden, T.none_found] {
+        let notice = gtk::Box::builder()
+            .css_classes(["hints"])
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .build();
+        notice.append(&gtk::Label::builder().label(message).wrap(true).css_classes(["notice"]).build());
+        state.pages.add_named(&notice, Some(message));
+    }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&state.pages);
-    content.append(&hints());
+    let bar = gtk::Box::builder()
+        .halign(gtk::Align::Center)
+        .margin_top(24)
+        .margin_bottom(40)
+        .css_classes(["hints"])
+        .build();
+    bar.append(&state.choice_hints);
+    bar.append(&hints(&[("P", &T.preferences.to_lowercase()), (T.escape, T.close)]));
+    content.append(&bar);
     state.window.set_content(Some(&content));
 
     cover_the_screen(&state.window);
     listen_to_keys(&state);
     listen_to_mouse(&state, &content);
     state.refresh();
+    if let Some(last) = state.config.last() {
+        state.carousel.select(&last);
+    }
     state.window.present();
 }
 
@@ -115,19 +144,11 @@ fn cover_the_screen(window: &adw::ApplicationWindow) {
     window.set_keyboard_mode(KeyboardMode::Exclusive);
 }
 
-fn hints() -> gtk::Box {
-    let hints = gtk::Box::builder()
-        .spacing(10)
-        .halign(gtk::Align::Center)
-        .margin_bottom(48)
-        .css_classes(["hints"])
-        .build();
-    let preferences = T.preferences.to_lowercase();
-    for (key, effect) in
-        [("←  →", T.choose), (T.enter, T.launch), ("P", preferences.as_str()), (T.escape, T.close)]
-    {
-        hints.append(&gtk::Label::builder().label(key).css_classes(["key"]).build());
-        hints.append(&gtk::Label::builder().label(effect).margin_end(22).build());
+fn hints(keys: &[(&str, &str)]) -> gtk::Box {
+    let hints = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    for (key, effect) in keys {
+        hints.append(&gtk::Label::builder().label(*key).css_classes(["key"]).build());
+        hints.append(&gtk::Label::builder().label(*effect).margin_end(12).build());
     }
     hints
 }
@@ -136,7 +157,7 @@ fn listen_to_keys(state: &Rc<State>) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let shared = state.clone();
-    keys.connect_key_pressed(move |_, key, _, _| {
+    keys.connect_key_pressed(move |_, key, code, _| {
         if shared.window.visible_dialog().is_some() {
             return glib::Propagation::Proceed;
         }
@@ -144,17 +165,26 @@ fn listen_to_keys(state: &Rc<State>) {
             gdk::Key::Escape => shared.window.close(),
             gdk::Key::Left | gdk::Key::KP_Left => shared.carousel.turn(-1),
             gdk::Key::Right | gdk::Key::KP_Right => shared.carousel.turn(1),
-            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space => {
+            gdk::Key::Return | gdk::Key::KP_Enter => {
                 if let Some(app) = shared.carousel.selected() {
                     shared.launch(&app);
                 }
             }
             gdk::Key::p | gdk::Key::P => preferences::open(&shared),
+            _ if is_p_elsewhere(&shared.window, key, code) => preferences::open(&shared),
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
     });
     state.window.add_controller(keys);
+}
+
+/// Whether this key, which types a letter of another alphabet, is the P one in a Latin layout.
+fn is_p_elsewhere(window: &adw::ApplicationWindow, key: gdk::Key, code: u32) -> bool {
+    key.to_unicode().is_some_and(|letter| !letter.is_ascii())
+        && WidgetExt::display(window)
+            .map_keyval(gdk::Key::p)
+            .is_some_and(|keys| keys.iter().any(|key| key.keycode() == code))
 }
 
 fn listen_to_mouse(state: &Rc<State>, content: &gtk::Box) {

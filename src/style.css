@@ -1,14 +1,17 @@
 window.carousel { background: none; box-shadow: none; }
+/* The padding is known to carousel.rs. Sizes in points follow the text size of the system. */
 .tile { padding: 20px; border-radius: 28px; background: none; box-shadow: none; }
-.tile label { color: white; font-size: 22px; font-weight: 700; }
-.tile label, .hints label { text-shadow: 0 0 3px black, 0 0 6px black, 0 1px 12px black; }
-.tile image { -gtk-icon-shadow: 0 4px 14px alpha(black, 0.6); }
-.hints label { color: white; font-size: 15px; }
-.hints .key {
+.tile label {
+  color: white;
+  font-size: 16.5pt;
   font-weight: 700;
-  padding: 3px 10px;
-  border-radius: 8px;
-  background: alpha(black, 0.65);
-  text-shadow: none;
+  text-shadow: 0 0 3px black, 0 0 6px black, 0 1px 12px black;
 }
-.hints .notice { font-size: 20px; padding: 16px 28px; border-radius: 16px; background: alpha(black, 0.65); text-shadow: none; }
+.tile image { -gtk-icon-shadow: 0 4px 14px alpha(black, 0.6); }
+.tile image.cover { border-radius: 40px; -gtk-icon-shadow: none; }
+row image.cover { border-radius: 6px; }
+.hints { padding: 8px 14px; border-radius: 16px; background: alpha(black, 0.65); }
+.hints label { color: white; font-size: 11.25pt; }
+.hints .key { font-weight: 700; padding: 3px 10px; border-radius: 8px; background: alpha(white, 0.18); }
+.hints .notice { font-size: 15pt; padding: 8px 14px; }
+row:drop(active) { box-shadow: inset 0 0 0 2px @accent_color; }

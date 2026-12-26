@@ -1,4 +1,4 @@
-//! The carousel itself: a row of tiles in a loop, the selected one in the centre.
+//! The carousel itself: a row of tiles, the selected one in the centre.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -7,9 +7,11 @@ use adw::subclass::prelude::*;
 use gtk::{glib, graphene, gsk};
 
 use crate::apps::App;
-use crate::layout;
+use crate::layout::{self, Layout};
 
 const ICON_SIZE: i32 = 208;
+/// From the top of a tile to the centre of its icon: its padding (see style.css) and half the icon.
+const ICON_CENTRE: f64 = 20.0 + ICON_SIZE as f64 / 2.0;
 const DURATION_MS: u32 = 220;
 
 type OnPick = Box<dyn Fn(&App)>;
@@ -51,16 +53,23 @@ mod imp {
 
         fn size_allocate(&self, width: i32, height: i32, _: i32) {
             let tiles = self.tiles.borrow();
+            let (width, height) = (f64::from(width), f64::from(height));
+            let layout = Layout::new(tiles.len().max(1), width, height);
             for (index, tile) in tiles.iter().enumerate() {
-                let (_, w, _, _) = tile.measure(gtk::Orientation::Horizontal, -1);
+                let (_, natural, _, _) = tile.measure(gtk::Orientation::Horizontal, -1);
+                let w = natural.min(layout::MAX_TILE_WIDTH as i32);
+                let place = layout.place(index, self.position.get());
+                let left = width / 2.0 + place.x - f64::from(w) * place.scale / 2.0;
+                let visible = left < width && left + f64::from(w) * place.scale > 0.0;
+                tile.set_child_visible(visible);
+                if !visible {
+                    continue;
+                }
                 let (_, h, _, _) = tile.measure(gtk::Orientation::Vertical, w);
-                let place = layout::place(index, tiles.len(), self.position.get(), width.into(), w.into());
-                let corner = graphene::Point::new(
-                    (f64::from(width) / 2.0 + place.x - f64::from(w) * place.scale / 2.0) as f32,
-                    ((f64::from(height) - f64::from(h) * place.scale) / 2.0) as f32,
-                );
+                // Icons are aligned, whatever the number of lines of the names.
+                let top = height / 2.0 - ICON_CENTRE * place.scale;
+                let corner = graphene::Point::new(left as f32, top as f32);
                 let scale = place.scale as f32;
-                tile.set_opacity(place.opacity);
                 tile.allocate(w, h, -1, Some(gsk::Transform::new().translate(&corner).scale(scale, scale)));
             }
         }
@@ -103,8 +112,20 @@ impl Carousel {
         imp.tiles.replace(tiles);
         imp.apps.replace(apps);
         let selected = selected.unwrap_or(0);
-        imp.target.set(selected as i64);
-        self.move_to(selected as f64);
+        self.jump_to(selected);
+    }
+
+    /// Selects this application, if it is there, without any animation.
+    pub fn select(&self, id: &str) {
+        let index = self.imp().apps.borrow().iter().position(|app| app.id == id);
+        if let Some(index) = index {
+            self.jump_to(index);
+        }
+    }
+
+    fn jump_to(&self, index: usize) {
+        self.imp().target.set(index as i64);
+        self.move_to(index as f64);
     }
 
     pub fn selected(&self) -> Option<App> {
@@ -116,10 +137,16 @@ impl Carousel {
     /// Selects the tile `steps` further to the right (to the left if negative).
     pub fn turn(&self, steps: i64) {
         let imp = self.imp();
-        if imp.apps.borrow().len() < 2 {
+        let count = imp.apps.borrow().len();
+        if count < 2 {
             return;
         }
-        imp.target.set(imp.target.get() + steps);
+        let layout = Layout::new(count, self.width().into(), self.height().into());
+        if !layout.loops && imp.target.get() != imp.target.get().rem_euclid(count as i64) {
+            // It was a loop until the screen changed.
+            self.jump_to(imp.target.get().rem_euclid(count as i64) as usize);
+        }
+        imp.target.set(layout.after(imp.target.get(), steps));
         let animation = self.animation();
         animation.pause();
         animation.set_value_from(imp.position.get());
@@ -139,7 +166,10 @@ impl Carousel {
     fn tile(&self, app: &App) -> gtk::Button {
         let name = gtk::Label::builder()
             .label(&app.name)
+            .wrap(true)
+            .lines(3)
             .ellipsize(gtk::pango::EllipsizeMode::End)
+            .justify(gtk::Justification::Center)
             .max_width_chars(24)
             .build();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 18);

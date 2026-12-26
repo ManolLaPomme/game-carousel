@@ -11,6 +11,7 @@ if [ -n "$(ls "$REAL_APPS" 2>/dev/null)" ]; then
   exec bwrap --dev-bind / / --tmpfs "$REAL_APPS" -- "$BASH" "$0" "$@"
 fi
 DESKTOP=${DESKTOP-x11}
+case $DESKTOP in x11|sway|hyprland) ;; *) echo "DESKTOP: x11, sway or hyprland" >&2; exit 2 ;; esac
 if [ -z "${INSIDE-}" ]; then
   screen=(); [ "$DESKTOP" = x11 ] && screen=(xvfb-run -a -s '-screen 0 2560x1440x24')
   exec env INSIDE=1 dbus-run-session "${screen[@]}" "$BASH" "$0" "$@"
@@ -18,7 +19,7 @@ fi
 PROGRAM=$(realpath "${1:-target/release/game-carousel}")
 SHOTS=${2-}
 # A short path: sockets go there.
-WORK=$(mktemp -d /tmp/XXXXXX); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d /tmp/XXXXXX) || exit 1; trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 # Only the fake applications: never start the real ones.
 export HOME=$WORK XDG_DATA_DIRS=$WORK/none XDG_CONFIG_HOME=$WORK/config XDG_DATA_HOME=$WORK/data LANGUAGE=en LC_ALL=C.UTF-8
 export GSK_RENDERER=cairo; unset WAYLAND_DISPLAY
@@ -31,11 +32,14 @@ app() { # id, name, categories, icon, [action]
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %s\nCategories=%s\nIcon=%s\n' "$2" "$WORK/fake" "$1" "$3" "$4" > "$APPS/$1.desktop"
   [ -n "${5-}" ] && printf 'Actions=%s;\n[Desktop Action %s]\nName=%s\nExec=%s %s:%s\n' "$5" "$5" "$5" "$WORK/fake" "$1" "$5" >> "$APPS/$1.desktop"
 }
-app steam Steam 'Game;' steam BigPicture
+app steam Steam 'Game;' steam BigPicture; sed -i '0,/^Exec=.*/s//& %U/' "$APPS/steam.desktop"
 app com.heroicgameslauncher.hgl 'Heroic Games Launcher' 'Game;' com.heroicgameslauncher.hgl
 app org.prismlauncher.PrismLauncher 'Prism Launcher' 'Game;' org.prismlauncher.PrismLauncher
 app net.lutris.Lutris Lutris 'Game;' net.lutris.Lutris
 app somegame 'Some Game' 'Game;' applications-games
+STEAM=$XDG_DATA_HOME/Steam; mkdir -p "$STEAM/steamapps" "$STEAM/appcache/librarycache/10"
+printf '"AppState"\n{\n\t"appid"\t\t"10"\n\t"name"\t\t"Cover Game"\n\t"StateFlags"\t\t"4"\n}\n' > "$STEAM/steamapps/appmanifest_10.acf"
+[ -n "${COVER-}" ] && cp "$COVER" "$STEAM/appcache/librarycache/10/library_600x900.jpg" || touch "$STEAM/appcache/librarycache/10/library_600x900.jpg"
 app zzeditor 'Zz Editor' 'Utility;' text-editor
 
 FAILED=0
@@ -69,16 +73,19 @@ wayland() { # command starting the compositor
     kill -0 "$PID" 2>/dev/null && grep -q "layer_surface_v1.*\.configure([0-9]*, ${screen:-unknown})" "$WORK/now" && echo open || echo closed
   }
   # The pause leaves the program the time to notice this new keyboard.
-  key() { local keys=(-s 300); for k in "$@"; do keys+=(-k "$k" -s 60); done; wtype "${keys[@]}"; sleep 1.2; }
+  key() { local keys=(-s 300); for k in "$@"; do
+      case $k in alt+*) keys+=(-M alt -k "${k#alt+}" -m alt -s 60) ;; *) keys+=(-k "$k" -s 60) ;; esac
+    done; wtype "${keys[@]}"; sleep 1.2; }
   text() { wtype -s 300 -d 60 "$1"; }
   capture() { grim "$1"; }
 }
 case $DESKTOP in
   x11)
     export GDK_BACKEND=x11
-    openbox 2>/dev/null & sleep 1
+    XDG_DATA_DIRS=/usr/local/share:/usr/share openbox 2>/dev/null & sleep 1 # it needs its themes
     [ -n "${BACKGROUND-}" ] && { picom --backend xrender >/dev/null 2>&1 & sleep 0.5; feh --bg-fill "$BACKGROUND"; }
-    is_open() { xdotool search --onlyvisible --name '^Game Carousel$' >/dev/null 2>&1 && echo open || echo closed; }
+    # Open means: a window as large as the screen.
+    is_open() { xdotool search --onlyvisible --name '^Game Carousel$' getwindowgeometry 2>/dev/null | grep -q 'Geometry: 2560x1440' && echo open || echo closed; }
     key() { xdotool key --delay 60 "$@"; sleep 1.2; }
     text() { xdotool type --delay 60 "$1"; }
     capture() { import -window root "$1"; } ;;
@@ -101,25 +108,34 @@ key Escape; check 'Escape closes' closed "$(is_open)"
 start; "$PROGRAM" 2>>"$WORK/log"; sleep 1; check 'starting again closes' closed "$(is_open)"
 start; key Return; check 'Enter launches the first one' steam "$(last)"; check 'and closes' closed "$(is_open)"
 start; key Right Right Return; check 'two fast presses count twice' org.prismlauncher.PrismLauncher "$(last)"
-start; key Left Return; check 'left goes round the loop' net.lutris.Lutris "$(last)"
+start; key Return; check 'opens on the last one launched' org.prismlauncher.PrismLauncher "$(last)"
+start; key Right Right Return; check 'the first one comes after the last one' steam "$(last)"
+start; key Left Return; check 'and the last one before the first one' net.lutris.Lutris "$(last)"
 
+rm -rf "$XDG_CONFIG_HOME"
+# Rows of the preferences, one Down apart: those shown, those hidden, "add", how to launch each.
 start; key p; shot 2-preferences; key space; check 'Space hides Steam' visible=false "$(grep -A1 '^\[steam.desktop\]' "$CONFIG" | tail -n 1)"
 key Escape; check 'Escape goes back to the carousel' open "$(is_open)"
 key Return; check 'Steam is gone' com.heroicgameslauncher.hgl "$(last)"
-start; key p; key space; key Down Down Down Down space; key Escape; key Escape; start; key Left Return
-check 'a game can be shown' somegame "$(last)"
-
-# Rows of the preferences, one Down apart: 4 launchers, 1 game, "add"…
-start; key p; key Down Down Down Down Down; key Return; shot 3-add
-text 'zz ed'; sleep 1; shot 4-search; key Return; shot 5-added; key Escape; key Escape; start; key Left Return
+# Heroic, Prism, Lutris / Steam, Cover Game, Some Game
+start; key p; key Down Down Down Down Down space; key Escape; key Left Return; check 'a game can be shown' somegame "$(last)"
+# Heroic, Prism, Lutris, Some Game / Steam, Cover Game
+start; key p; key Down Down Down Down Down space; key Escape; key Right Return
+check 'a Steam game can be shown without any shortcut' 'steam steam://rungameid/10' "$(last)"
+# Heroic, Prism, Lutris, Some Game, Cover Game / Steam
+start; key p; key alt+Down alt+Down; shot 3-sorted
+check 'Alt + Down moves a row, and again' 'order=org.prismlauncher.PrismLauncher.desktop;net.lutris.Lutris.desktop;com.heroicgameslauncher.hgl.desktop;somegame.desktop;steam-10;' "$(grep ^order= "$CONFIG")"
+key Escape; key Right Return; check 'the carousel follows this order' org.prismlauncher.PrismLauncher "$(last)"
+start; key p; key Down Down Down Down Down Down Return; shot 4-add
+text 'zz ed'; sleep 1; shot 5-search; key Return; shot 6-added; key Escape; key Left Return
 check 'any application can be added' zzeditor "$(last)"
-# … and now 1 added application before "add", then how to launch Steam.
-start; key p; key Down Down Down Down Down Down Down; key Return; key Down Return; shot 6-when-launched; key Escape; key Return
+# Prism, Lutris, Heroic, Some Game, Cover Game, Zz Editor / Steam
+start; key p; key Down Down Down Down Down Down space; key Down Down Return; key Down Return; shot 7-when-launched; key Escape; key Right Return
 check 'Steam starts in Big Picture' steam:BigPicture "$(last)"
 
 rm -rf "$XDG_CONFIG_HOME"; mkdir -p "$(dirname "$CONFIG")"
 for id in steam com.heroicgameslauncher.hgl org.prismlauncher.PrismLauncher net.lutris.Lutris; do printf '[%s.desktop]\nvisible=false\n' $id; done > "$CONFIG"
-start; shot 7-empty; key Return; check 'nothing to show: Enter does nothing' open "$(is_open)"; key Escape
+start; shot 8-empty; key Return; check 'nothing to show: Enter does nothing' open "$(is_open)"; key Escape
 printf '[steam.desktop]\naction=Gone\n' > "$CONFIG"; start; key Return; check 'an action that no longer exists opens normally' steam "$(last)"
 # No simulated mouse stays long enough under Wayland to try this one there.
 if [ "$DESKTOP" = x11 ]; then

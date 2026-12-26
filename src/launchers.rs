@@ -1,10 +1,13 @@
-//! Launchers shown without any setup, in carousel order; the first one installed is preselected.
+//! Launchers shown without any setup, in carousel order until the user chooses another.
 //!
 //! Each launcher lists every desktop file ID it is known to be installed under (distribution
 //! package, Flatpak…). To support another launcher, add a line.
 
+/// Distribution package, Flatpak, Snap.
+pub const STEAM: &[&str] = &["steam.desktop", "com.valvesoftware.Steam.desktop", "steam_steam.desktop"];
+
 const KNOWN: &[&[&str]] = &[
-    &["steam.desktop", "com.valvesoftware.Steam.desktop"],
+    STEAM,
     &["com.heroicgameslauncher.hgl.desktop", "heroic.desktop"],
     &["org.prismlauncher.PrismLauncher.desktop"],
     &["io.github.hyprismteam.Hyprism.desktop"],
@@ -12,7 +15,7 @@ const KNOWN: &[&[&str]] = &[
     &["io.github.Faugus.faugus-launcher.desktop"],
     &["com.usebottles.bottles.desktop"],
     &["io.itch.itch.desktop", "itch.desktop"],
-    &["org.libretro.RetroArch.desktop", "com.libretro.RetroArch.desktop"],
+    &["org.libretro.RetroArch.desktop", "com.libretro.RetroArch.desktop", "retroarch.desktop"],
 ];
 
 /// Place of a known launcher in the carousel, or `None` if it is not one.

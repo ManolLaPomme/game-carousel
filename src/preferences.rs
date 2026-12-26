@@ -1,110 +1,208 @@
-//! The preferences: what to show, how to launch it, other applications to add.
+//! The preferences: what to show and in which order, how to launch it, other applications to add.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gdk, glib};
 
-use crate::apps::App;
+use crate::apps::{self, App};
 use crate::i18n::T;
 use crate::window::State;
 
 const ROW_ICON: i32 = 32;
 
+/// The groups of the main page, filled again after each change.
+struct Page {
+    state: Rc<State>,
+    shown: adw::PreferencesGroup,
+    hidden: adw::PreferencesGroup,
+    launch: adw::PreferencesGroup,
+    rows: RefCell<Vec<(adw::PreferencesGroup, adw::PreferencesRow)>>,
+}
+
 pub fn open(state: &Rc<State>) {
-    let launchers: Vec<_> = state.apps.iter().filter(|app| app.is_launcher()).collect();
-    let games: Vec<_> = state.apps.iter().filter(|app| app.is_game() && !app.is_launcher()).collect();
-    let added: Vec<_> = state.apps.iter().filter(|app| is_added(app, state)).collect();
-    let several_ways: Vec<_> =
-        [&launchers, &games, &added].into_iter().flatten().filter(|app| !app.actions().is_empty()).collect();
+    let page = Rc::new(Page {
+        state: state.clone(),
+        shown: adw::PreferencesGroup::builder().title(T.shown).description(T.shown_help).build(),
+        hidden: adw::PreferencesGroup::builder().title(T.hidden).description(T.hidden_help).build(),
+        launch: adw::PreferencesGroup::builder().title(T.when_launched).build(),
+        rows: RefCell::default(),
+    });
+    page.fill(0);
 
-    let sizes = [launchers.len(), games.len(), added.len(), several_ways.len()];
-    let dialog = adw::PreferencesDialog::builder()
-        .title(T.preferences)
-        .content_height(height(&sizes).min(state.window.height()))
-        .build();
-    let page = adw::PreferencesPage::new();
-    dialog.add(&page);
-
-    let first = [
-        switches(state, &page, T.launchers, &launchers),
-        switches(state, &page, T.other_games, &games),
-        switches(state, &page, T.added, &added),
-    ]
-    .into_iter()
-    .flatten()
-    .next();
-
+    let dialog = adw::PreferencesDialog::builder().title(T.preferences).build();
     let add = adw::ButtonRow::builder().title(T.add).start_icon_name("list-add-symbolic").build();
     add.connect_activated(glib::clone!(
         #[weak]
         dialog,
         #[strong]
-        state,
-        move |_| dialog.push_subpage(&chooser(&state, &dialog))
+        page,
+        move |_| dialog.push_subpage(&chooser(&page, &dialog))
     ));
-    let group = adw::PreferencesGroup::new();
-    group.add(&add);
-    page.add(&group);
+    let adding = adw::PreferencesGroup::new();
+    adding.add(&add);
+    let content = adw::PreferencesPage::new();
+    for group in [&page.shown, &page.hidden, &adding, &page.launch] {
+        content.add(group);
+    }
+    dialog.add(&content);
+    let rows = page.rows.borrow().len();
+    dialog.set_content_height(height(rows).min(state.window.height()));
+    dialog.present(Some(&state.window));
+    page.focus(0);
+    if rows == 0 {
+        add.grab_focus();
+    }
+}
 
-    if !several_ways.is_empty() {
-        let group = adw::PreferencesGroup::builder().title(T.when_launched).build();
-        for app in several_ways {
-            group.add(&ways_to_launch(state, app));
+/// Height showing this many rows without scrolling.
+fn height(rows: usize) -> i32 {
+    const TITLES_AND_BUTTON: usize = 440;
+    const ROW: usize = 56;
+    (TITLES_AND_BUTTON + ROW * rows) as i32
+}
+
+impl Page {
+    /// Lists the applications, and gives the focus back to the row at this place.
+    fn fill(self: &Rc<Self>, focus: usize) {
+        for (group, row) in self.rows.take() {
+            group.remove(&row);
         }
-        page.add(&group);
+        let state = &self.state;
+        let shown = apps::shown(&state.apps, &state.config);
+        for app in &shown {
+            self.add(&self.shown, self.switch(app, true));
+        }
+        for app in &state.apps {
+            if (app.is_launcher() || app.is_game()) && !app.is_shown(&state.config) {
+                self.add(&self.hidden, self.switch(app, false));
+            }
+        }
+        for app in shown.iter().filter(|app| !app.actions().is_empty()) {
+            self.add(&self.launch, ways_to_launch(state, app));
+        }
+        for group in [&self.shown, &self.hidden, &self.launch] {
+            group.set_visible(self.rows.borrow().iter().any(|(owner, _)| owner == group));
+        }
+        self.focus(focus);
     }
 
-    dialog.present(Some(&state.window));
-    first.map_or_else(|| add.grab_focus(), |row| row.grab_focus());
-}
+    fn add(&self, group: &adw::PreferencesGroup, row: impl IsA<gtk::Widget> + IsA<adw::PreferencesRow>) {
+        group.add(&row);
+        self.rows.borrow_mut().push((group.clone(), row.upcast()));
+    }
 
-/// Height showing every row without scrolling: titled groups of these sizes, and the "add" button.
-fn height(groups: &[usize]) -> i32 {
-    const MARGINS_AND_BUTTON: usize = 200;
-    const GROUP_TITLE: usize = 56;
-    const ROW: usize = 56;
-    let titles = groups.iter().filter(|rows| **rows > 0).count();
-    (MARGINS_AND_BUTTON + GROUP_TITLE * titles + ROW * groups.iter().sum::<usize>()) as i32
-}
+    /// Gives the focus to the row at this place, or to the last one.
+    fn focus(&self, place: usize) {
+        let rows = self.rows.borrow();
+        if let Some((_, row)) = rows.get(place).or(rows.last()) {
+            row.grab_focus();
+        }
+    }
 
-/// Neither a launcher nor a game: there because the user asked for it.
-fn is_added(app: &App, state: &State) -> bool {
-    !app.is_launcher() && !app.is_game() && app.is_shown(&state.config)
-}
-
-/// A group of "shown or not" rows; returns the first one, if any.
-fn switches(
-    state: &Rc<State>,
-    page: &adw::PreferencesPage,
-    title: &str,
-    apps: &[&App],
-) -> Option<adw::SwitchRow> {
-    let group = adw::PreferencesGroup::builder().title(title).build();
-    let mut first = None;
-    for app in apps {
-        let row = adw::SwitchRow::builder()
-            .title(glib::markup_escape_text(&app.name))
-            .active(app.is_shown(&state.config))
-            .build();
+    fn switch(self: &Rc<Self>, app: &App, shown: bool) -> adw::SwitchRow {
+        // A name is not markup: it may contain "&" or "<".
+        let row = adw::SwitchRow::builder().use_markup(false).title(&app.name).active(shown).build();
         row.add_prefix(&app.icon(ROW_ICON));
+        if shown {
+            row.add_prefix(&gtk::Image::from_icon_name("list-drag-handle-symbolic"));
+            self.make_movable(&row, &app.id);
+        }
         row.connect_active_notify(glib::clone!(
-            #[strong]
-            state,
+            #[strong(rename_to = page)]
+            self,
             #[strong(rename_to = id)]
             app.id,
             move |row| {
-                state.report(T.save_failed, state.config.set_visible(&id, row.is_active()));
-                state.refresh();
+                let place = page.rows.borrow().iter().position(|(_, other)| other == row).unwrap_or(0);
+                page.show(&id, row.is_active());
+                // The row is on its way: let GTK finish with it before replacing it.
+                let page = page.clone();
+                glib::idle_add_local_once(move || page.fill(place));
             }
         ));
-        group.add(&row);
-        first.get_or_insert(row);
+        row
     }
-    if first.is_some() {
-        page.add(&group);
+
+    /// Shows an application, at the end, or hides it.
+    fn show(&self, id: &str, visible: bool) -> bool {
+        let state = &self.state;
+        let shown = apps::shown(&state.apps, &state.config);
+        let mut order: Vec<_> =
+            shown.iter().map(|app| app.id.as_str()).filter(|other| *other != id).collect();
+        if visible {
+            order.push(id);
+        }
+        let saved = state.config.set_order(&order).and_then(|()| state.config.set_visible(id, visible));
+        state.refresh();
+        state.report(T.save_failed, saved)
     }
-    first
+
+    /// Puts an application at this place among those shown.
+    fn move_to(self: &Rc<Self>, id: &str, place: usize) {
+        let state = &self.state;
+        let shown = apps::shown(&state.apps, &state.config);
+        let mut order: Vec<_> =
+            shown.iter().map(|app| app.id.as_str()).filter(|other| *other != id).collect();
+        if place > order.len() {
+            return;
+        }
+        order.insert(place, id);
+        state.report(T.save_failed, state.config.set_order(&order));
+        state.refresh();
+        self.fill(place);
+    }
+
+    fn make_movable(self: &Rc<Self>, row: &adw::SwitchRow, id: &str) {
+        let place = self.rows.borrow().len();
+        let drag = gtk::DragSource::builder()
+            .actions(gdk::DragAction::MOVE)
+            .content(&gdk::ContentProvider::for_value(&id.to_value()))
+            .build();
+        drag.connect_drag_begin(glib::clone!(
+            #[weak]
+            row,
+            move |drag, _| drag.set_icon(Some(&gtk::WidgetPaintable::new(Some(&row))), 24, 24)
+        ));
+        row.add_controller(drag);
+
+        // Dropping a row on another one gives it its place.
+        let drop = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::MOVE);
+        drop.connect_drop(glib::clone!(
+            #[strong(rename_to = page)]
+            self,
+            move |_, moved, _, _| {
+                let Ok(moved) = moved.get::<String>() else { return false };
+                // The drag is not over yet: let GTK finish with the rows before replacing them.
+                let page = page.clone();
+                glib::idle_add_local_once(move || page.move_to(&moved, place));
+                true
+            }
+        ));
+        row.add_controller(drop);
+
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[strong(rename_to = page)]
+            self,
+            #[to_owned]
+            id,
+            move |_, key, _, modifiers| {
+                let to = match key {
+                    _ if !modifiers.contains(gdk::ModifierType::ALT_MASK) => None,
+                    gdk::Key::Up => place.checked_sub(1),
+                    gdk::Key::Down => Some(place + 1),
+                    _ => None,
+                };
+                let Some(to) = to else { return glib::Propagation::Proceed };
+                page.move_to(&id, to);
+                glib::Propagation::Stop
+            }
+        ));
+        row.add_controller(keys);
+    }
 }
 
 /// The choice between the ways to start that an application declares.
@@ -116,7 +214,8 @@ fn ways_to_launch(state: &Rc<State>, app: &App) -> adw::ComboRow {
     let selected =
         actions.iter().position(|(id, _)| Some(id) == current.as_ref()).map_or(0, |index| index + 1);
     let row = adw::ComboRow::builder()
-        .title(glib::markup_escape_text(&app.name))
+        .use_markup(false)
+        .title(&app.name)
         .model(&gtk::StringList::new(&names))
         .selected(selected as u32)
         .build();
@@ -135,7 +234,8 @@ fn ways_to_launch(state: &Rc<State>, app: &App) -> adw::ComboRow {
 }
 
 /// The page to add any other installed application: type, go down, press Enter.
-fn chooser(state: &Rc<State>, dialog: &adw::PreferencesDialog) -> adw::NavigationPage {
+fn chooser(page: &Rc<Page>, dialog: &adw::PreferencesDialog) -> adw::NavigationPage {
+    let state = &page.state;
     let search = gtk::SearchEntry::builder().placeholder_text(T.search).hexpand(true).build();
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -149,8 +249,7 @@ fn chooser(state: &Rc<State>, dialog: &adw::PreferencesDialog) -> adw::Navigatio
         .cloned()
         .collect();
     for app in &candidates {
-        let row =
-            adw::ActionRow::builder().title(glib::markup_escape_text(&app.name)).activatable(true).build();
+        let row = adw::ActionRow::builder().use_markup(false).title(&app.name).activatable(true).build();
         row.add_prefix(&app.icon(ROW_ICON));
         list.append(&row);
     }
@@ -194,14 +293,13 @@ fn chooser(state: &Rc<State>, dialog: &adw::PreferencesDialog) -> adw::Navigatio
         #[weak]
         dialog,
         #[strong]
-        state,
+        page,
         move |_, row| {
             let app = &candidates[row.index() as usize];
-            if state.report(T.save_failed, state.config.set_visible(&app.id, true)) {
-                state.refresh();
-                // Opened again to list the newcomer.
-                dialog.force_close();
-                open(&state);
+            if page.show(&app.id, true) {
+                dialog.pop_subpage();
+                // The newcomer is the last one shown.
+                page.fill(apps::shown(&page.state.apps, &page.state.config).len() - 1);
             }
         }
     ));
@@ -222,9 +320,9 @@ fn chooser(state: &Rc<State>, dialog: &adw::PreferencesDialog) -> adw::Navigatio
         .build();
     let view = adw::ToolbarView::builder().content(&scrolled).build();
     view.add_top_bar(&adw::HeaderBar::new());
-    let page = adw::NavigationPage::builder().title(T.add.trim_end_matches('…')).child(&view).build();
-    page.connect_shown(move |_| {
+    let subpage = adw::NavigationPage::builder().title(T.add.trim_end_matches('…')).child(&view).build();
+    subpage.connect_shown(move |_| {
         search.grab_focus();
     });
-    page
+    subpage
 }

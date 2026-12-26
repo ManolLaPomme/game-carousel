@@ -12,7 +12,11 @@
       });
       devShells = each (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs; [ cargo rustc rustfmt clippy pkg-config gtk4 gtk4-layer-shell libadwaita ];
+          packages = with pkgs; [
+            cargo rustc rustfmt clippy pkg-config gtk4 gtk4-layer-shell libadwaita
+            # tests/keyboard.sh
+            bubblewrap dbus xvfb-run openbox xdotool imagemagick sway wtype grim
+          ];
         };
       });
     };

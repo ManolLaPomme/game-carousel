@@ -6,6 +6,10 @@ use gtk::glib;
 
 const VISIBLE: &str = "visible";
 const ACTION: &str = "action";
+/// Section about the carousel itself.
+const CAROUSEL: &str = "carousel";
+const ORDER: &str = "order";
+const LAST: &str = "last";
 
 pub struct Config {
     path: PathBuf,
@@ -22,32 +26,58 @@ impl Config {
         if path.exists()
             && let Err(error) = file.load_from_file(&path, glib::KeyFileFlags::KEEP_COMMENTS)
         {
-            glib::g_warning!("game-carousel", "{} ignored: {error}", path.display());
+            // What follows the mistake is not read, and would be lost when saving: keep a copy.
+            let copy = path.with_extension("ini.broken");
+            glib::g_warning!("game-carousel", "{}: {error} (copy: {})", path.display(), copy.display());
+            let _ = std::fs::copy(&path, copy);
         }
         Self { path, file }
     }
 
     /// Shown or hidden by the user; `None` if never chosen.
     pub fn visible(&self, id: &str) -> Option<bool> {
-        self.file.boolean(id, VISIBLE).ok()
+        self.file.boolean(&section(id), VISIBLE).ok()
     }
 
     pub fn set_visible(&self, id: &str, visible: bool) -> Result<(), glib::Error> {
-        self.file.set_boolean(id, VISIBLE, visible);
+        self.file.set_boolean(&section(id), VISIBLE, visible);
         self.save()
     }
 
     /// Desktop action to use instead of opening the application normally.
     pub fn action(&self, id: &str) -> Option<String> {
-        self.file.string(id, ACTION).ok().map(Into::into)
+        self.file.string(&section(id), ACTION).ok().map(Into::into)
     }
 
     pub fn set_action(&self, id: &str, action: Option<&str>) -> Result<(), glib::Error> {
         match action {
-            Some(action) => self.file.set_string(id, ACTION, action),
+            Some(action) => self.file.set_string(&section(id), ACTION, action),
             // The key may well not be there: nothing to remove then.
-            None => drop(self.file.remove_key(id, ACTION)),
+            None => drop(self.file.remove_key(&section(id), ACTION)),
         }
+        self.save()
+    }
+
+    /// Identifiers of the applications, in the order chosen by the user.
+    pub fn order(&self) -> Vec<String> {
+        let order = self.file.string_list(CAROUSEL, ORDER);
+        order.map(|ids| ids.iter().map(|id| id.to_string()).collect()).unwrap_or_default()
+    }
+
+    pub fn set_order(&self, ids: &[&str]) -> Result<(), glib::Error> {
+        // A list, as g_key_file_get_string_list() reads it.
+        let list: String = ids.iter().map(|id| id.replace('\\', r"\\").replace(';', r"\;") + ";").collect();
+        self.file.set_value(CAROUSEL, ORDER, &list);
+        self.save()
+    }
+
+    /// The last application launched.
+    pub fn last(&self) -> Option<String> {
+        self.file.string(CAROUSEL, LAST).ok().map(Into::into)
+    }
+
+    pub fn set_last(&self, id: &str) -> Result<(), glib::Error> {
+        self.file.set_string(CAROUSEL, LAST, id);
         self.save()
     }
 
@@ -56,8 +86,14 @@ impl Config {
             std::fs::create_dir_all(folder)
                 .map_err(|e| glib::Error::new(glib::FileError::Failed, &e.to_string()))?;
         }
-        self.file.save_to_file(&self.path)
+        // A link must stay one: write to the file it leads to.
+        self.file.save_to_file(self.path.canonicalize().as_ref().unwrap_or(&self.path))
     }
+}
+
+/// Section of an application: brackets are not allowed there.
+fn section(id: &str) -> String {
+    id.replace('[', "%5B").replace(']', "%5D")
 }
 
 #[cfg(test)]
@@ -88,10 +124,35 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_file_means_no_choice() {
+    fn a_mistake_in_the_file_loses_nothing() {
+        const TEXT: &str = "[a.desktop]\nvisible=true\nmistake\n[b.desktop]\nvisible=false\n";
         let path = temporary("broken");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "not an ini file").unwrap();
-        assert_eq!(Config::load_from(path).visible("a.desktop"), None);
+        std::fs::write(&path, TEXT).unwrap();
+        Config::load_from(path.clone()).set_visible("c.desktop", true).unwrap();
+        assert_eq!(std::fs::read_to_string(path.with_extension("ini.broken")).unwrap(), TEXT);
+        assert_eq!(Config::load_from(path).visible("c.desktop"), Some(true));
+    }
+
+    #[test]
+    fn any_identifier_can_be_saved() {
+        let path = temporary("brackets");
+        Config::load_from(path.clone()).set_visible("[PROTOTYPE].desktop", true).unwrap();
+        Config::load_from(path.clone()).set_order(&["[PROTOTYPE].desktop", "a;b.desktop"]).unwrap();
+        let config = Config::load_from(path);
+        assert_eq!(config.visible("[PROTOTYPE].desktop"), Some(true));
+        assert_eq!(config.order(), ["[PROTOTYPE].desktop", "a;b.desktop"]);
+    }
+
+    #[test]
+    fn a_link_stays_a_link() {
+        let path = temporary("link");
+        let real = path.with_file_name("elsewhere.ini");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, &path).unwrap();
+        Config::load_from(path.clone()).set_last("a.desktop").unwrap();
+        assert!(path.is_symlink());
+        assert_eq!(Config::load_from(real).last().as_deref(), Some("a.desktop"));
     }
 }

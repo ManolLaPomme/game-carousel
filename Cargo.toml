@@ -2,6 +2,8 @@
 name = "game-carousel"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.93"
+repository = "https://github.com/ManolLaPomme/game-carousel"
 license = "MIT"
 description = "A keyboard-driven, see-through carousel to start your game launchers on Linux"
 categories = ["games", "gui"]
