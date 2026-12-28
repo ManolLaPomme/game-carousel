@@ -6,6 +6,10 @@ window.carousel.blurred { backdrop-filter: blur(24px); }
 window.carousel.blurred.maximized {
   background: linear-gradient(to bottom, black, alpha(black, 0.9) 12px, transparent 40px);
 }
+/* While the desktop animates the window. Drawn all the same, for GTK never shows an empty window and
+   for everything to be ready, but too faintly to be seen. */
+window.carousel.away, window.carousel.away.blurred.maximized { background: none; backdrop-filter: none; }
+window.carousel.away > * { opacity: 0.005; }
 /* The padding is known to carousel.rs. Sizes in points follow the text size of the system. */
 .tile { padding: 20px; border-radius: 28px; background: none; box-shadow: none; }
 .tile label {

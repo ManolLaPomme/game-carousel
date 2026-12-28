@@ -20,6 +20,12 @@ const CAROUSEL: &str = "carousel";
 /// How long the window may lose the focus before closing: it can be away for a moment.
 const FOCUS_GRACE: Duration = Duration::from_millis(200);
 
+/// How long GNOME takes to open a window: 150 ms, and a few images to start.
+const OPENING: Duration = Duration::from_millis(200);
+
+/// How long to wait for the focus before showing the window without it.
+const NO_FOCUS: Duration = Duration::from_secs(1);
+
 /// What the window and its preferences share.
 pub struct State {
     pub window: adw::ApplicationWindow,
@@ -135,6 +141,7 @@ fn cover_the_screen(window: &adw::ApplicationWindow) {
         // Not full screen: GNOME would then paint black behind the window.
         window.maximize();
         close_when_left(window);
+        hide_animations(window);
         return;
     }
     window.init_layer_shell();
@@ -147,6 +154,56 @@ fn cover_the_screen(window: &adw::ApplicationWindow) {
     window.set_exclusive_zone(-1);
     // The keyboard stays here until the layer closes: no focus to watch.
     window.set_keyboard_mode(KeyboardMode::Exclusive);
+}
+
+/// GNOME makes every window grow when it opens and shrink when it closes, and the blurred background
+/// with it, which shows its edges. No window can refuse: this one shows nothing in the meantime.
+fn hide_animations(window: &adw::ApplicationWindow) {
+    if !gtk::Settings::for_display(&WidgetExt::display(window)).is_gtk_enable_animations() {
+        return;
+    }
+    window.add_css_class("away");
+    let show_after = |window: &adw::ApplicationWindow, delay| {
+        let window = window.downgrade();
+        glib::timeout_add_local_once(delay, move || {
+            if let Some(window) = window.upgrade().filter(|window| !window.has_css_class("closing")) {
+                window.remove_css_class("away");
+            }
+        });
+    };
+    // GNOME gives the focus to a new window as it starts to show it. It could refuse to.
+    window.connect_is_active_notify(move |window| show_after(window, OPENING));
+    window.connect_map(move |window| show_after(window, NO_FOCUS));
+    let closing = Cell::new(false);
+    window.connect_close_request(move |window| {
+        if !closing.replace(true) {
+            window.add_css_class("away");
+            window.add_css_class("closing");
+            after_an_image(window, |window| window.destroy());
+            // No image comes when the window is not on the screen, but on another workspace.
+            let window = window.downgrade();
+            glib::timeout_add_local_once(FOCUS_GRACE, move || {
+                if let Some(window) = window.upgrade() {
+                    window.destroy();
+                }
+            });
+        }
+        glib::Propagation::Stop
+    });
+}
+
+/// Waits until the window has been drawn as it is now, and the desktop has shown it.
+fn after_an_image(window: &adw::ApplicationWindow, then: impl Fn(&adw::ApplicationWindow) + 'static) {
+    let images = Cell::new(0);
+    window.add_tick_callback(move |window, _| {
+        // Called before each image, and the next one only comes once the desktop has shown the last.
+        if images.replace(images.get() + 1) == 0 {
+            window.queue_draw();
+            return glib::ControlFlow::Continue;
+        }
+        then(window);
+        glib::ControlFlow::Break
+    });
 }
 
 fn hints(keys: &[(&str, &str)]) -> gtk::Box {
