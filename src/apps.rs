@@ -22,7 +22,7 @@ pub struct App {
 
 #[derive(Clone)]
 struct SteamGame {
-    address: String,
+    number: u32,
     cover: std::path::PathBuf,
 }
 
@@ -38,12 +38,11 @@ impl App {
     }
 
     fn from_steam(steam: &Self, game: steam::Game) -> Self {
-        let address = format!("steam://rungameid/{}", game.number);
         Self {
             id: format!("steam-{}", game.number),
             name: game.name,
             info: steam.info.clone(),
-            game: Some(SteamGame { address, cover: game.cover }),
+            game: Some(SteamGame { number: game.number, cover: game.cover }),
         }
     }
 
@@ -100,7 +99,11 @@ impl App {
             }
         }
         if let Some(game) = &self.game {
-            return self.info.launch_uris(&[&game.address], Some(&context));
+            // Not its steam:// address, with which Steam also opens its library. GIO hands these
+            // options over as they are, in place of the addresses the desktop file accepts.
+            return self
+                .info
+                .launch_uris(&["-silent", "-applaunch", &game.number.to_string()], Some(&context));
         }
         match action {
             // An action removed by an update of the application must not prevent it from opening.
@@ -141,7 +144,8 @@ fn add_steam_games(apps: &mut Vec<App>) {
     let games = steam::games(&steam.id).into_iter().map(|game| App::from_steam(&steam, game));
     // Not twice those the user already has a shortcut for.
     apps.extend(games.filter(|app| {
-        let address = app.game.as_ref().map_or("", |game| &game.address);
+        let address =
+            app.game.as_ref().map_or(String::new(), |game| format!("steam://rungameid/{}", game.number));
         !commands
             .iter()
             .any(|command| command.to_string_lossy().split_whitespace().any(|word| word == address))

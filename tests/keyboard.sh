@@ -121,7 +121,7 @@ key Return; check 'Steam is gone' com.heroicgameslauncher.hgl "$(last)"
 start; key p; key Down Down Down Down Down space; key Escape; key Left Return; check 'a game can be shown' somegame "$(last)"
 # Heroic, Prism, Lutris, Some Game / Steam, Cover Game
 start; key p; key Down Down Down Down Down space; key Escape; key Right Return
-check 'a Steam game can be shown without any shortcut' 'steam steam://rungameid/10' "$(last)"
+check 'a Steam game can be shown without any shortcut' 'steam -silent -applaunch 10' "$(last)"
 # Heroic, Prism, Lutris, Some Game, Cover Game / Steam
 start; key p; key alt+Down alt+Down; shot 3-sorted
 check 'Alt + Down moves a row, and again' 'order=org.prismlauncher.PrismLauncher.desktop;net.lutris.Lutris.desktop;com.heroicgameslauncher.hgl.desktop;somegame.desktop;steam-10;' "$(grep ^order= "$CONFIG")"
