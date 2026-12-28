@@ -1,7 +1,9 @@
 //! Game Carousel: pick a game launcher from a see-through carousel, with the keyboard.
 
 mod apps;
+mod card;
 mod carousel;
+mod colour;
 mod config;
 mod i18n;
 mod launchers;

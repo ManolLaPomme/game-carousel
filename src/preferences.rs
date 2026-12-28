@@ -7,6 +7,7 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use crate::apps::{self, App};
+use crate::config::Style;
 use crate::i18n::T;
 use crate::window::State;
 
@@ -44,6 +45,7 @@ pub fn open(state: &Rc<State>) {
     adding.add(&add);
     let content = adw::PreferencesPage::new();
     let appearance = adw::PreferencesGroup::builder().title(T.appearance).build();
+    appearance.add(&style(state));
     appearance.add(&blur(state));
     for group in [&page.shown, &page.hidden, &adding, &page.launch, &appearance] {
         content.add(group);
@@ -56,6 +58,29 @@ pub fn open(state: &Rc<State>) {
     if rows == 0 {
         add.grab_focus();
     }
+}
+
+fn style(state: &Rc<State>) -> adw::ComboRow {
+    let names = Style::ALL.map(|style| match style {
+        Style::Cards => T.cards,
+        Style::Icons => T.icons,
+    });
+    let current = Style::ALL.iter().position(|style| *style == state.config.style()).unwrap_or(0);
+    let row = adw::ComboRow::builder()
+        .title(T.style)
+        .model(&gtk::StringList::new(&names))
+        .selected(current as u32)
+        .build();
+    row.connect_selected_notify(glib::clone!(
+        #[strong]
+        state,
+        move |row| {
+            let Some(style) = Style::ALL.get(row.selected() as usize) else { return };
+            state.report(T.save_failed, state.config.set_style(*style));
+            state.refresh();
+        }
+    ));
+    row
 }
 
 fn blur(state: &Rc<State>) -> adw::SwitchRow {
@@ -74,7 +99,7 @@ fn blur(state: &Rc<State>) -> adw::SwitchRow {
 
 /// Height showing this many rows without scrolling.
 fn height(rows: usize) -> i32 {
-    const TITLES_AND_BUTTON: usize = 560;
+    const TITLES_AND_BUTTON: usize = 616;
     const ROW: usize = 56;
     (TITLES_AND_BUTTON + ROW * rows) as i32
 }

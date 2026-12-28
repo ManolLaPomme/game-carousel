@@ -10,6 +10,9 @@ pub struct Game {
     pub name: String,
     /// Portrait picture of the game.
     pub cover: PathBuf,
+    /// Landscape one, without the name of the game when there is a logo.
+    pub wide: Option<PathBuf>,
+    pub logo: Option<PathBuf>,
 }
 
 /// Games installed by the Steam that has this desktop file ID.
@@ -48,16 +51,22 @@ fn game(steam: &Path, manifest: &str) -> Option<Game> {
     let number = find("appid")?.parse().ok()?;
     // Only games have a cover: this leaves out Proton and the other tools.
     (state & INSTALLED != 0).then_some(())?;
-    Some(Game { number, name: find("name")?, cover: cover(steam, number)? })
+    let cover = picture(steam, number, &["library_600x900.jpg", "library_capsule.jpg"])?;
+    let logo = picture(steam, number, &["logo.png"]);
+    let hero = logo.as_ref().and_then(|_| picture(steam, number, &["library_hero.jpg"]));
+    // The name is written on the other landscape pictures: no logo over them.
+    let logo = logo.filter(|_| hero.is_some());
+    let wide = hero.or_else(|| picture(steam, number, &["library_header.jpg", "header.jpg"]));
+    Some(Game { number, name: find("name")?, cover, wide, logo })
 }
 
-fn cover(steam: &Path, number: u32) -> Option<PathBuf> {
-    const NAMES: [&str; 2] = ["library_600x900.jpg", "library_capsule.jpg"];
+/// The first of these pictures that Steam has for a game.
+fn picture(steam: &Path, number: u32, names: &[&str]) -> Option<PathBuf> {
     let folder = steam.join("appcache/librarycache").join(number.to_string());
     // Either there, or each in a folder of its own.
     let inside = folder.read_dir().ok()?.flatten().map(|entry| entry.path());
     let places: Vec<_> = std::iter::once(folder).chain(inside).collect();
-    NAMES.iter().find_map(|name| places.iter().map(|place| place.join(name)).find(|path| path.is_file()))
+    names.iter().find_map(|name| places.iter().map(|place| place.join(name)).find(|path| path.is_file()))
 }
 
 /// The value of a line `"key"  "value"` of a Steam file.
@@ -106,5 +115,14 @@ mod tests {
         assert_eq!(names, [(10, "First"), (20, "The \"Second\"")]);
         assert_eq!(games[1].cover, cache.join("20/0123abcd/library_capsule.jpg"));
         assert_eq!(games_in(&root.join("nowhere")), []);
+
+        // The large picture goes with the logo; without it, the one with the name.
+        write(cache.join("10/library_hero.jpg"), String::new());
+        write(cache.join("10/header.jpg"), String::new());
+        let first = || games_in(&steam).remove(0);
+        assert_eq!((first().wide, first().logo), (Some(cache.join("10/header.jpg")), None));
+        write(cache.join("10/logo.png"), String::new());
+        assert_eq!(first().wide, Some(cache.join("10/library_hero.jpg")));
+        assert_eq!(first().logo, Some(cache.join("10/logo.png")));
     }
 }

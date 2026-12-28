@@ -7,12 +7,16 @@ use adw::subclass::prelude::*;
 use gtk::{glib, graphene, gsk};
 
 use crate::apps::App;
-use crate::layout::{self, Layout};
+use crate::card::{Card, SLANT};
+use crate::config::Style;
+use crate::layout::{self, Cards, Layout};
 
 const ICON_SIZE: i32 = 208;
 /// From the top of a tile to the centre of its icon: its padding (see style.css) and half the icon.
 const ICON_CENTRE: f64 = 20.0 + ICON_SIZE as f64 / 2.0;
 const DURATION_MS: u32 = 220;
+/// Cards have further to go.
+const CARDS_DURATION_MS: u32 = 320;
 
 type OnPick = Box<dyn Fn(&App)>;
 
@@ -22,7 +26,8 @@ mod imp {
     #[derive(Default)]
     pub struct Carousel {
         pub apps: RefCell<Vec<App>>,
-        pub tiles: RefCell<Vec<gtk::Button>>,
+        pub tiles: RefCell<Vec<gtk::Widget>>,
+        pub style: Cell<Style>,
         /// Selected tile, not brought back within the loop so that the animation takes the right way.
         pub target: Cell<i64>,
         /// Position on screen, on its way to the target.
@@ -52,8 +57,39 @@ mod imp {
         }
 
         fn size_allocate(&self, width: i32, height: i32, _: i32) {
-            let tiles = self.tiles.borrow();
             let (width, height) = (f64::from(width), f64::from(height));
+            match self.style.get() {
+                Style::Cards => self.allocate_cards(width, height),
+                Style::Icons => self.allocate_icons(width, height),
+            }
+        }
+    }
+
+    impl Carousel {
+        fn allocate_cards(&self, width: f64, height: f64) {
+            let tiles = self.tiles.borrow();
+            let cards = Cards::new(tiles.len().max(1), width, height);
+            let lean = SLANT * cards.height;
+            for (index, tile) in tiles.iter().enumerate() {
+                let place = cards.place(index, self.position.get());
+                tile.set_child_visible(place.opacity > 0.0);
+                if place.opacity == 0.0 {
+                    continue;
+                }
+                let card = tile.downcast_ref::<Card>().expect("cards in this style");
+                card.set_shape(place.open, cards.open, cards.zoom);
+                card.set_opacity(place.opacity);
+                // GTK wants it asked, though a card takes the size it is given.
+                card.measure(gtk::Orientation::Horizontal, -1);
+                let left = width / 2.0 + place.x - (place.width + lean) / 2.0;
+                let corner = graphene::Point::new(left as f32, ((height - cards.height) / 2.0) as f32);
+                let (w, h) = ((place.width + lean).round() as i32, cards.height.round() as i32);
+                card.allocate(w, h, -1, Some(gsk::Transform::new().translate(&corner)));
+            }
+        }
+
+        fn allocate_icons(&self, width: f64, height: f64) {
+            let tiles = self.tiles.borrow();
             let layout = Layout::new(tiles.len().max(1), width, height);
             for (index, tile) in tiles.iter().enumerate() {
                 let (_, natural, _, _) = tile.measure(gtk::Orientation::Horizontal, -1);
@@ -101,14 +137,25 @@ impl Carousel {
     }
 
     /// Shows these applications, keeping the selected one if it is still there.
-    pub fn show(&self, apps: Vec<App>) {
+    pub fn show(&self, apps: Vec<App>, style: Style) {
         let imp = self.imp();
         let selected = self.selected().and_then(|before| apps.iter().position(|app| app.id == before.id));
         self.animation().pause();
         for tile in imp.tiles.take() {
             tile.unparent();
         }
-        let tiles = apps.iter().map(|app| self.tile(app)).collect();
+        imp.style.set(style);
+        let tiles = apps
+            .iter()
+            .map(|app| match style {
+                Style::Cards => self.card(app),
+                Style::Icons => self.icon(app),
+            })
+            .collect();
+        self.animation().set_duration(match style {
+            Style::Cards => CARDS_DURATION_MS,
+            Style::Icons => DURATION_MS,
+        });
         imp.tiles.replace(tiles);
         imp.apps.replace(apps);
         let selected = selected.unwrap_or(0);
@@ -141,12 +188,16 @@ impl Carousel {
         if count < 2 {
             return;
         }
-        let layout = Layout::new(count, self.width().into(), self.height().into());
-        if !layout.loops && imp.target.get() != imp.target.get().rem_euclid(count as i64) {
+        let (width, height) = (self.width().into(), self.height().into());
+        let loops = match imp.style.get() {
+            Style::Cards => Cards::new(count, width, height).loops,
+            Style::Icons => Layout::new(count, width, height).loops,
+        };
+        if !loops && imp.target.get() != imp.target.get().rem_euclid(count as i64) {
             // It was a loop until the screen changed.
             self.jump_to(imp.target.get().rem_euclid(count as i64) as usize);
         }
-        imp.target.set(layout.after(imp.target.get(), steps));
+        imp.target.set(layout::after(imp.target.get(), steps, count, loops));
         let animation = self.animation();
         animation.pause();
         animation.set_value_from(imp.position.get());
@@ -163,7 +214,32 @@ impl Carousel {
         self.queue_allocate();
     }
 
-    fn tile(&self, app: &App) -> gtk::Button {
+    fn card(&self, app: &App) -> gtk::Widget {
+        let card = Card::new(app);
+        let click = gtk::GestureClick::new();
+        // Not a click next to the cards, which closes the carousel.
+        click.connect_pressed(|click, _, _, _| {
+            click.set_state(gtk::EventSequenceState::Claimed);
+        });
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[strong]
+            app,
+            move |click, _, x, y| {
+                if click.widget().is_some_and(|card| card.contains(x, y))
+                    && let Some(on_pick) = this.imp().on_pick.get()
+                {
+                    on_pick(&app);
+                }
+            }
+        ));
+        card.add_controller(click);
+        card.set_parent(self);
+        card.upcast()
+    }
+
+    fn icon(&self, app: &App) -> gtk::Widget {
         let name = gtk::Label::builder()
             .label(&app.name)
             .wrap(true)
@@ -188,6 +264,6 @@ impl Carousel {
             }
         ));
         tile.set_parent(self);
-        tile
+        tile.upcast()
     }
 }

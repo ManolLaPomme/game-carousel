@@ -48,7 +48,7 @@ impl State {
             (true, true) => T.all_hidden,
             (true, false) => T.none_found,
         });
-        self.carousel.show(shown);
+        self.carousel.show(shown, self.config.style());
         if self.config.blur() {
             self.window.add_css_class("blurred");
         } else {

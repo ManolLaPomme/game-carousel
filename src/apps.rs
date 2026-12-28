@@ -1,5 +1,7 @@
 //! Installed applications, found through their desktop files, and games installed by Steam.
 
+use std::path::PathBuf;
+
 use gio_unix::DesktopAppInfo;
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
@@ -23,7 +25,21 @@ pub struct App {
 #[derive(Clone)]
 struct SteamGame {
     number: u32,
-    cover: std::path::PathBuf,
+    pictures: Pictures<PathBuf>,
+}
+
+/// Pictures of a game: files, then what they contain.
+#[derive(Clone)]
+pub struct Pictures<T> {
+    pub cover: Option<T>,
+    pub wide: Option<T>,
+    pub logo: Option<T>,
+}
+
+impl<T> Default for Pictures<T> {
+    fn default() -> Self {
+        Self { cover: None, wide: None, logo: None }
+    }
 }
 
 impl App {
@@ -42,7 +58,10 @@ impl App {
             id: format!("steam-{}", game.number),
             name: game.name,
             info: steam.info.clone(),
-            game: Some(SteamGame { number: game.number, cover: game.cover }),
+            game: Some(SteamGame {
+                number: game.number,
+                pictures: Pictures { cover: Some(game.cover), wide: game.wide, logo: game.logo },
+            }),
         }
     }
 
@@ -68,8 +87,21 @@ impl App {
         actions.iter().map(|action| (action.to_string(), self.info.action_name(action).to_string())).collect()
     }
 
+    /// Files of the pictures it has: none, except for games.
+    pub fn pictures(&self) -> Pictures<PathBuf> {
+        self.game.as_ref().map(|game| game.pictures.clone()).unwrap_or_default()
+    }
+
+    /// Its icon, to be drawn at up to this size.
+    pub fn icon_paintable(&self, size: i32, display: &gdk::Display) -> gdk::Paintable {
+        let icon = self.info.icon().unwrap_or_else(|| gio::ThemedIcon::new("applications-games").upcast());
+        let theme = gtk::IconTheme::for_display(display);
+        let flags = gtk::IconLookupFlags::empty();
+        theme.lookup_by_gicon(&icon, size, 1, gtk::TextDirection::None, flags).upcast()
+    }
+
     pub fn icon(&self, size: i32) -> gtk::Image {
-        let cover = self.game.as_ref().and_then(|game| square(&game.cover, size));
+        let cover = self.pictures().cover.and_then(|cover| square(&cover, size));
         let image = match (cover, self.info.icon()) {
             (Some(cover), _) => {
                 let image = gtk::Image::from_paintable(Some(&cover));

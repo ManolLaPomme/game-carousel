@@ -11,6 +11,28 @@ const CAROUSEL: &str = "carousel";
 const ORDER: &str = "order";
 const LAST: &str = "last";
 const BLUR: &str = "blur";
+const STYLE: &str = "style";
+
+/// How the carousel looks.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub enum Style {
+    /// Slanted cards with the pictures of the games.
+    #[default]
+    Cards,
+    /// Icons in a row.
+    Icons,
+}
+
+impl Style {
+    pub const ALL: [Self; 2] = [Self::Cards, Self::Icons];
+
+    fn code(self) -> &'static str {
+        match self {
+            Self::Cards => "cards",
+            Self::Icons => "icons",
+        }
+    }
+}
 
 pub struct Config {
     path: PathBuf,
@@ -89,6 +111,16 @@ impl Config {
 
     pub fn set_blur(&self, blur: bool) -> Result<(), glib::Error> {
         self.file.set_boolean(CAROUSEL, BLUR, blur);
+        self.save()
+    }
+
+    pub fn style(&self) -> Style {
+        let code = self.file.string(CAROUSEL, STYLE).unwrap_or_default();
+        Style::ALL.into_iter().find(|style| style.code() == code).unwrap_or_default()
+    }
+
+    pub fn set_style(&self, style: Style) -> Result<(), glib::Error> {
+        self.file.set_string(CAROUSEL, STYLE, style.code());
         self.save()
     }
 

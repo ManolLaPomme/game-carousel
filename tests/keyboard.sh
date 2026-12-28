@@ -131,6 +131,7 @@ text 'zz ed'; sleep 1; shot 5-search; key Return; shot 6-added; key Escape; key 
 check 'any application can be added' zzeditor "$(last)"
 # Prism, Lutris, Heroic, Some Game, Cover Game, Zz Editor / Steam
 start; key p; key Down Down Down Down Down Down space; key Down Down Return; key Down Return; shot 7-when-launched
+key Down Return; key Down Return; check 'icons can replace the cards' style=icons "$(grep ^style= "$CONFIG")"
 key Down space; check 'the background can be blurred' blur=true "$(grep ^blur= "$CONFIG")"; shot 8-blurred; key Escape; key Right Return
 check 'Steam starts in Big Picture' steam:BigPicture "$(last)"
 
