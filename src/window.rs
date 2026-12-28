@@ -20,8 +20,8 @@ const CAROUSEL: &str = "carousel";
 /// How long the window may lose the focus before closing: it can be away for a moment.
 const FOCUS_GRACE: Duration = Duration::from_millis(200);
 
-/// How long GNOME takes to open a window: 150 ms, and a few images to start.
-const OPENING: Duration = Duration::from_millis(200);
+/// How long GNOME takes to open a window.
+const OPENING: Duration = Duration::from_millis(150);
 
 /// How long to wait for the focus before showing the window without it.
 const NO_FOCUS: Duration = Duration::from_secs(1);
