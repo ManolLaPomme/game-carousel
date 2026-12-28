@@ -13,6 +13,8 @@ const STEP: (f64, f64) = (260.0, 380.0);
 pub const MAX_TILE_WIDTH: f64 = 290.0;
 /// Size of the tiles that are not selected, compared with the centred one.
 const SIDE_SCALE: f64 = 0.7;
+/// With fewer cards, a loop would show too little on each side.
+const FEWEST_CARDS_IN_A_LOOP: f64 = 7.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
@@ -81,8 +83,10 @@ impl Cards {
         let (closed, open, gap) = (176.0 * zoom, 900.0 * zoom, 16.0 * zoom);
         let count = count as f64;
         let reach = 1.0 + ((width / 2.0 - (open + closed) / 2.0 - gap) / (closed + gap)).max(0.0);
-        // A card can then change sides once it has faded away.
-        Self { count, zoom, height: 480.0 * zoom, closed, open, gap, reach, loops: count / 2.0 >= reach }
+        // In a loop, a card changes sides once it has faded away: earlier on when there are few of them.
+        let loops = count >= FEWEST_CARDS_IN_A_LOOP;
+        let reach = if loops { reach.min(count / 2.0) } else { reach };
+        Self { count, zoom, height: 480.0 * zoom, closed, open, gap, reach, loops }
     }
 
     /// Where to draw card `index` when the carousel is at `position`.

@@ -5,6 +5,8 @@ No mouse needed.
 
 ![The carousel, on top of the desktop](docs/carousel.webp)
 
+Games installed by Steam open on their large picture, with their logo.
+
 | Key | |
 |---|---|
 | <kbd>←</kbd> <kbd>→</kbd> | choose |
@@ -22,14 +24,17 @@ In the preferences you can
 - show or hide launchers and games;
 - sort them: drag a row, or press <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>;
 - add any other installed application;
+- go back to a plain row of icons (*Style*), as below;
 - choose what an application opens, among what it offers itself — for Steam: library, Big Picture…;
 - blur the background, where the desktop can do it: GNOME 51, Hyprland, Niri, KDE Plasma, COSMIC, with a recent GTK.
 
-![The preferences](docs/preferences.webp)
+| Preferences | Style: icons |
+|---|---|
+| ![The preferences](docs/preferences.webp) | ![The carousel as a row of icons](docs/icons.webp) |
 
 Launchers known today: Steam, Heroic, Prism Launcher, Hyprism, Lutris, Faugus, Bottles, itch and RetroArch.
 
-**Games.** Those installed by Steam are found by themselves, with their cover, once Steam has shown them in its library.
+**Games.** Those installed by Steam are found by themselves, with their pictures, once Steam has shown them in its library.
 Any other game is listed as soon as it has a shortcut in your applications menu. Many launchers can create one; Prism
 Launcher does it for an instance. Otherwise, write a file such as `~/.local/share/applications/my-game.desktop`:
 
@@ -41,6 +46,8 @@ Exec=/path/to/my-game
 Icon=/path/to/picture.png
 Categories=Game;
 ```
+
+Such a game, like a launcher, gets a card in the main colour of its icon.
 
 Choices are kept in `~/.config/game-carousel/config.ini`. The interface is in English and French, and follows
 the light or dark style and the text size of the system.
@@ -97,7 +104,7 @@ To uninstall, remove these files and `~/.config/game-carousel`.
 `nix develop` opens a shell with everything needed, except Hyprland.
 
 ```sh
-cargo test              # geometry, settings, languages, known launchers, Steam games
+cargo test              # geometry, colours, settings, languages, known launchers, Steam games
 cargo clippy --all-targets
 tests/keyboard.sh       # the real program, driven by the keyboard on a virtual screen, with fake launchers
 DESKTOP=sway tests/keyboard.sh       # the same in Sway; also: hyprland
