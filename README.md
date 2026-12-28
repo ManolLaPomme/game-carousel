@@ -5,7 +5,7 @@ No mouse needed.
 
 ![The carousel, on top of the desktop](docs/carousel.webp)
 
-Games installed by Steam open on their large picture, with their logo.
+<sub>The pictures of the games belong to their publishers: they are not covered by the license of this project.</sub>
 
 | Key | |
 |---|---|
