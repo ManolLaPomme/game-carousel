@@ -116,7 +116,8 @@ mod imp {
                 snapshot.pop();
             });
             if open > 0.0 {
-                let mut accent = adw::StyleManager::default().accent_color_rgba();
+                // From the style sheet: a palette set there is unknown to adw::StyleManager.
+                let mut accent = self.obj().color();
                 accent.set_alpha(open as f32);
                 slanted(&|| snapshot.append_border(&shape, &[BORDER * zoom; 4], &[accent; 4]));
             }

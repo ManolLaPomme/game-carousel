@@ -25,7 +25,9 @@ row image.cover { border-radius: 6px; }
 .hints label { color: white; font-size: 11.25pt; }
 .hints .key { font-weight: 700; padding: 3px 10px; border-radius: 8px; background: alpha(white, 0.18); }
 .hints .notice { font-size: 15pt; padding: 8px 14px; }
-row:drop(active) { box-shadow: inset 0 0 0 2px @accent_color; }
+row:drop(active) { box-shadow: inset 0 0 0 2px var(--accent-color); }
+/* The border of the open card. */
+card { color: var(--accent-bg-color); }
 card .name {
   color: white;
   font-size: 22pt;
